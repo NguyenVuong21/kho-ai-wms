@@ -1,0 +1,24 @@
+name: kho-ai
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_PASSWORD: dev, POSTGRES_DB: wms, TZ: Asia/Ho_Chi_Minh, PGTZ: Asia/Ho_Chi_Minh }
+    volumes:
+      - ./db/01_schema.sql:/docker-entrypoint-initdb.d/01.sql
+      - ./db/02_functions.sql:/docker-entrypoint-initdb.d/02.sql
+      - ./db/03_seed.sql:/docker-entrypoint-initdb.d/03.sql
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d wms"], interval: 3s, retries: 20 }
+  ai:
+    build: ./ai-service
+  backend:
+    build: ./backend
+    environment:
+      Db: "Host=db;Username=postgres;Password=dev;Database=wms"
+      AiUrl: "http://ai:8000"
+    depends_on:
+      db: { condition: service_healthy }
+      ai: { condition: service_started }
+  web:
+    build: ./web
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [backend]

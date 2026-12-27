@@ -1,0 +1,36 @@
+# Dependencies & build outputs
+node_modules/
+.next/
+out/
+dist/
+build/
+bin/
+obj/
+*.user
+*.suo
+*.log
+
+# Python / AI
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+*.csv
+!seed*.csv
+train.csv
+models/
+*.pkl
+*.joblib
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
