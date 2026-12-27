@@ -1,3 +1,62 @@
+CREATE OR REPLACE VIEW stock AS
+SELECT p.id, p.sku, p.name, p.category, p.unit, p.lead_time, p.active,
+  COALESCE((SELECT sum(qty) FROM lots WHERE product_id=p.id AND (expiry IS NULL OR expiry>=CURRENT_DATE)),0)::int AS on_hand,
+  COALESCE((SELECT sum(qty) FROM purchase_orders WHERE product_id=p.id AND status='APPROVED'),0)::int AS incoming,
+  COALESCE((SELECT sum(qty) FROM outbound_orders WHERE product_id=p.id AND status='RESERVED'),0)::int AS reserved
+FROM products p;
+
+CREATE OR REPLACE FUNCTION reserve_order(p_product int, p_customer text, p_qty int) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE s stock; new_id int;
+BEGIN
+  IF p_qty IS NULL OR p_qty<=0 THEN RAISE EXCEPTION 'Số lượng phải > 0'; END IF;
+  PERFORM 1 FROM products WHERE id=p_product AND active FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'SKU không tồn tại hoặc đã ngừng kinh doanh'; END IF;
+  SELECT * INTO s FROM stock WHERE id=p_product;
+  IF p_qty > s.on_hand - s.reserved THEN RAISE EXCEPTION 'Không đủ hàng (còn có thể giữ %)', s.on_hand-s.reserved; END IF;
+  INSERT INTO outbound_orders(product_id,customer,qty) VALUES(p_product,p_customer,p_qty) RETURNING id INTO new_id;
+  RETURN new_id;
+END $$;
+
+CREATE OR REPLACE FUNCTION ship_order(p_order int, p_user int) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE o outbound_orders; l record; remain int; take int;
+BEGIN
+  SELECT * INTO o FROM outbound_orders WHERE id=p_order AND status='RESERVED' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Đơn không ở trạng thái Đã giữ chỗ'; END IF;
+  PERFORM 1 FROM products WHERE id=o.product_id FOR UPDATE;
+  remain := o.qty;
+  FOR l IN SELECT id,qty FROM lots WHERE product_id=o.product_id AND qty>0 AND (expiry IS NULL OR expiry>=CURRENT_DATE)
+           ORDER BY expiry NULLS LAST, received_at, id FOR UPDATE LOOP
+    take := LEAST(l.qty, remain);
+    UPDATE lots SET qty=qty-take WHERE id=l.id;
+    INSERT INTO movements(lot_id,qty,kind,user_id) VALUES(l.id,-take,'XUAT',p_user);
+    remain := remain-take;
+    EXIT WHEN remain=0;
+  END LOOP;
+  IF remain>0 THEN RAISE EXCEPTION 'Không đủ tồn kho (thiếu %)', remain; END IF;
+  UPDATE outbound_orders SET status='SHIPPED' WHERE id=p_order;
+  INSERT INTO demand_history VALUES(o.product_id,CURRENT_DATE,o.qty)
+  ON CONFLICT (product_id,day) DO UPDATE SET qty=demand_history.qty+excluded.qty;
+END $$;
+
+CREATE OR REPLACE FUNCTION cancel_order(p_order int) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE outbound_orders SET status='CANCELLED' WHERE id=p_order AND status='RESERVED';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Đơn không thể hủy'; END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION approve_po(p_id int, p_qty int, p_user int) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_qty IS NULL OR p_qty<=0 THEN RAISE EXCEPTION 'Số lượng duyệt phải > 0'; END IF;
+  UPDATE purchase_orders SET status='APPROVED', qty=p_qty, approved_by=p_user WHERE id=p_id AND status='PENDING';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Phiếu không ở trạng thái Chờ duyệt'; END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION reject_po(p_id int, p_user int) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE purchase_orders SET status='REJECTED', approved_by=p_user WHERE id=p_id AND status='PENDING';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Phiếu không ở trạng thái Chờ duyệt'; END IF;
+END $$;
+
 CREATE OR REPLACE FUNCTION receive_stock(
   p_product int, p_location text, p_expiry date, p_qty int, p_user int,
   p_allow_inactive boolean DEFAULT false
