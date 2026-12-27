@@ -1094,3 +1094,10 @@ td button:last-child,
     padding: 16px;
   }
 }
+/* ===== Sửa giao diện ===== */
+nav.sidebar button.nav-item { justify-content: flex-start; min-height: 34px; padding: 6px 11px; }
+nav.sidebar { overflow: hidden; gap: 10px; }
+.brand { padding-bottom: 10px; }
+.nav-groups { min-height: 0; overflow-y: auto; gap: 8px; }
+.me-card { flex-shrink: 0; }
+.card > input { margin-bottom: 12px; min-width: min(320px, 100%); }

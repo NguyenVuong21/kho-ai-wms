@@ -13,7 +13,7 @@ export function Products() {
     { name: "unit", label: "Đơn vị" },
     { name: "supplierId", label: "Nhà cung cấp", number: true, options: suppliers.filter(s => s.active || s.id === edit?.supplierId).map(s => [s.id, s.name]) },
     { name: "leadTime", label: "Lead Time (ngày)", type: "number", min: 1, default: 5 },
-    { name: "z", label: "Mức phục vụ", number: true, options: [[1.65, "95% (Z=1.65)"], [2.33, "99% (Z=2.33)"]] },
+    { name: "z", label: "Mức phục vụ", number: true, default: 1.65, options: [[1.28, "90% (Z=1.28)"], [1.65, "95% (Z=1.65)"], [1.96, "97.5% (Z=1.96)"], [2.33, "99% (Z=2.33)"]] },
     ...(edit ? [{ name: "active", label: "Đang kinh doanh", type: "checkbox" }] : [])];
   return <>
     <h2>Danh mục sản phẩm</h2>
